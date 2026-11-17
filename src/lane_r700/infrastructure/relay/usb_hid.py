@@ -39,13 +39,13 @@ class UsbHidRelay:
             return self._dev
         try:
             import hid  # type: ignore
-        except ImportError as exc:
+        except (ImportError, OSError) as exc:
             raise RelayError(
                 "Library 'hid' tidak terinstall. Jalankan: pip install hidapi"
             ) from exc
 
-        dev = hid.device()
         try:
+            dev = hid.device()
             dev.open(self._vid, self._pid)
         except Exception as exc:
             raise RelayError(

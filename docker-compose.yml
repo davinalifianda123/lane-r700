@@ -1,0 +1,18 @@
+services:
+  lane-r700:
+    build: .
+    env_file: .env
+    ports:
+      - "${WEBHOOK_PORT:-5000}:5000"
+    # Akses USB relay jika dipakai
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    volumes:
+      - lane_data:/app/var
+    restart: unless-stopped
+    extra_hosts:
+      # Agar container bisa akses API yang jalan di host
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  lane_data:

@@ -1,37 +1,60 @@
 # lane-r700
 
-Service kecil yang menerima event dari backend dan mengaktifkan USB relay
-untuk membuka ALB (Automatic Lane Barrier).
+Service kecil yang menerima event dari backend dan memerintahkan Arduino Nano
+via USB Serial untuk mengaktifkan relay pembuka ALB (Automatic Lane Barrier).
 
 ## Alur
 
 ```text
-Backend -- POST /events --> lane-r700 --> USB relay --> ALB terbuka
-Backend <-- {"status":"OK"} -----------|
+Backend -- POST /events --> lane-r700 -- USB Serial --> Arduino Nano --> Relay --> ALB terbuka
+Backend <-- {"status":"OK"} -----------| <-- OK --------|
 ```
 
-Service menunggu pulsa relay selesai sebelum mengembalikan HTTP 200 dengan
-body JSON `{"status":"OK"}`. Jika relay gagal, API mengembalikan HTTP 500
-dengan body `{"status":"ERROR"}` dan detail kegagalan dicatat di log.
+Service menunggu pulsa relay selesai pada Arduino Nano sebelum mengembalikan
+HTTP 200 dengan body JSON `{"status":"OK"}`. Jika relay sedang aktif (request
+datang bersamaan), API langsung menolak dengan HTTP 409 `{"status":"BUSY"}`.
+Jika komunikasi atau eksekusi relay gagal, API mengembalikan HTTP 500 dengan
+body `{"status":"ERROR"}` dan detail kegagalan dicatat di log.
 
 Batasi akses port API ke jaringan/backend tepercaya.
+
+## Firmware Arduino Nano
+
+Sketch firmware tersedia di `firmware/lane_r700_relay/lane_r700_relay.ino`:
+
+- Pin output relay: `D2` (menghindari `D13` yang berkedip saat bootloader).
+- Polaritas default: `RELAY_ACTIVE_LOW = true` (set `HIGH` sebelum `pinMode(..., OUTPUT)` untuk mencegah glitch saat boot).
+- Baud rate: `115200`.
+- Protokol text line (`\n`):
+  - `PING` → `PONG`
+  - `OPEN:<ms>` → aktifkan relay selama `<ms>` (maks `10000` ms), matikan, lalu balas `OK` (atau `ERR:<kode>`).
+
+Untuk keamanan tambahan selama ~1.5 detik fase bootloader saat Nano baru dinyalakan, disarankan memasang resistor pull-up eksternal `10 kΩ` antara pin `D2` dan `5V`.
 
 ## Menjalankan
 
 ```bash
 cp .env.example .env
-# Atur RELAY_DRIVER dan konfigurasi relay di .env
+# Atur RELAY_DRIVER dan konfigurasi serial di .env
 pip install -e .
 python -m lane_r700.main
 ```
 
 Untuk development tanpa perangkat, gunakan `RELAY_DRIVER=dummy`. Untuk
-production, gunakan `RELAY_DRIVER=usb_hid` dan sesuaikan USB vendor/product ID
-serta channel. Jalankan dengan Docker menggunakan:
+production dengan Arduino Nano, gunakan `RELAY_DRIVER=arduino_serial` dan
+sesuaikan `RELAY_SERIAL_PORT`.
 
-```bash
-docker compose up -d
-```
+### Docker Compose (Mini PC Linux)
+
+1. Flash `firmware/lane_r700_relay/lane_r700_relay.ino` ke Arduino Nano.
+2. Cek path device yang stabil di host Linux:
+   ```bash
+   ls -l /dev/serial/by-id/
+   ```
+3. Aktifkan bagian `devices:` pada `docker-compose.yml` dan arahkan `RELAY_SERIAL_DEVICE` di `.env` ke device host (mis. `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`), lalu jalankan:
+   ```bash
+   docker compose up -d --build
+   ```
 
 ## API Event
 
@@ -39,6 +62,7 @@ docker compose up -d
 - URL default: `http://<host>:5000/events`
 - Request body: tidak diperlukan; body event backend jika ada akan diabaikan.
 - Sukses setelah relay selesai: HTTP 200, `{"status":"OK"}`
+- Relay sedang aktif (request paralel): HTTP 409, `{"status":"BUSY"}`
 - Relay gagal: HTTP 500, `{"status":"ERROR"}`
 
 ## Variabel lingkungan
@@ -48,9 +72,10 @@ docker compose up -d
 | `EVENT_API_HOST` | `0.0.0.0` | Alamat bind API |
 | `EVENT_API_PORT` | `5000` | Port API event |
 | `EVENT_API_PATH` | `/events` | Path POST untuk event pembukaan |
-| `RELAY_DRIVER` | `dummy` | `dummy` atau `usb_hid` |
+| `RELAY_DRIVER` | `dummy` | `dummy` atau `arduino_serial` |
 | `RELAY_OPEN_DURATION_MS` | `500` | Durasi relay aktif dalam ms |
-| `RELAY_USB_VENDOR_ID` | `0x16c0` | USB vendor ID |
-| `RELAY_USB_PRODUCT_ID` | `0x05df` | USB product ID |
-| `RELAY_USB_CHANNEL` | `1` | Channel relay |
+| `RELAY_SERIAL_PORT` | `/dev/ttyUSB0` | Port serial Arduino Nano di container/host |
+| `RELAY_SERIAL_BAUDRATE` | `115200` | Baud rate serial Arduino Nano |
+| `RELAY_SERIAL_TIMEOUT_MS` | `2000` | Margin timeout respon serial dalam ms |
+| `RELAY_SERIAL_BOOT_WAIT_MS` | `2500` | Waktu tunggu boot/handshake awal (DTR reset) |
 | `LOG_LEVEL` | `INFO` | Level log |

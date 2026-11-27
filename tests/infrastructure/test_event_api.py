@@ -1,6 +1,9 @@
+import threading
+
 import pytest
 
 from lane_r700.infrastructure.event_api import RelayEventApi
+from lane_r700.infrastructure.relay import RelayError
 
 
 class FakeRelay:
@@ -47,3 +50,53 @@ def test_path_must_start_with_slash():
 def test_duration_must_be_positive():
     with pytest.raises(ValueError, match="RELAY_OPEN_DURATION_MS"):
         RelayEventApi("127.0.0.1", 5000, "/events", FakeRelay(), 0)
+
+
+def test_concurrent_event_returns_409_busy():
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingRelay:
+        def open_barrier(self, duration_ms: int) -> None:
+            started.set()
+            assert release.wait(timeout=2)
+
+    api = RelayEventApi("127.0.0.1", 5000, "/events", BlockingRelay(), 500)
+    first_status: list[int] = []
+
+    def run_first() -> None:
+        resp = api.app.test_client().post("/events")
+        first_status.append(resp.status_code)
+
+    thread = threading.Thread(target=run_first)
+    thread.start()
+    assert started.wait(timeout=2)
+
+    second_response = api.app.test_client().post("/events")
+    assert second_response.status_code == 409
+    assert second_response.get_json() == {"status": "BUSY"}
+
+    release.set()
+    thread.join(timeout=2)
+    assert first_status == [200]
+
+
+def test_lock_released_after_relay_error():
+    class FlakyRelay:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def open_barrier(self, duration_ms: int) -> None:
+            self.calls += 1
+            if self.calls == 1:
+                raise RelayError("serial disconnected")
+
+    api = RelayEventApi("127.0.0.1", 5000, "/events", FlakyRelay(), 500)
+    client = api.app.test_client()
+
+    first = client.post("/events")
+    second = client.post("/events")
+
+    assert first.status_code == 500
+    assert second.status_code == 200
+    assert second.get_json() == {"status": "OK"}

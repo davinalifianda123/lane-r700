@@ -9,7 +9,7 @@ description = "Receives backend events and activates the ALB relay."
 requires-python = ">=3.12"
 dependencies = [
     "flask>=3.0",
-    "hidapi>=0.14",
+    "pyserial>=3.5",
 ]
 
 [project.optional-dependencies]

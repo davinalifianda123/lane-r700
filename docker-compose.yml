@@ -4,7 +4,7 @@ services:
     env_file: .env
     ports:
       - "${EVENT_API_PORT:-5000}:${EVENT_API_PORT:-5000}"
-    # Akses USB relay jika dipakai
-    devices:
-      - /dev/bus/usb:/dev/bus/usb
+    # Passthrough USB Serial Arduino Nano di Linux (disarankan pakai /dev/serial/by-id/...)
+    # devices:
+    #   - "${RELAY_SERIAL_DEVICE:-/dev/ttyUSB0}:${RELAY_SERIAL_PORT:-/dev/ttyUSB0}"
     restart: unless-stopped

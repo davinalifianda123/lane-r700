@@ -34,6 +34,7 @@ class RelayEventApi:
         self._path = path
         self._relay = relay
         self._duration_ms = duration_ms
+        self._busy_lock = threading.Lock()
         self.app = self._build_app()
         self._thread: threading.Thread | None = None
         self._server: BaseWSGIServer | None = None
@@ -44,11 +45,16 @@ class RelayEventApi:
 
         @app.post(self._path)
         def receive_event() -> Response | tuple[Response, int]:
+            if not self._busy_lock.acquire(blocking=False):
+                log.warning("event API: relay sedang aktif, request ditolak (409)")
+                return jsonify({"status": "BUSY"}), 409
             try:
                 self._relay.open_barrier(self._duration_ms)
             except RelayError:
                 log.exception("event API: gagal mengaktifkan relay")
                 return jsonify({"status": "ERROR"}), 500
+            finally:
+                self._busy_lock.release()
             return jsonify({"status": "OK"})
 
         return app

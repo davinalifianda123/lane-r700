@@ -26,9 +26,10 @@ def main() -> int:
     relay_driver_name = os.environ.get("RELAY_DRIVER", "dummy")
     relay_duration_ms = int(os.environ.get("RELAY_OPEN_DURATION_MS", "500"))
     relay_config = {
-        "vendor_id": os.environ.get("RELAY_USB_VENDOR_ID", "0x16c0"),
-        "product_id": os.environ.get("RELAY_USB_PRODUCT_ID", "0x05df"),
-        "channel": os.environ.get("RELAY_USB_CHANNEL", "1"),
+        "port": os.environ.get("RELAY_SERIAL_PORT", "/dev/ttyUSB0"),
+        "baudrate": os.environ.get("RELAY_SERIAL_BAUDRATE", "115200"),
+        "timeout_ms": os.environ.get("RELAY_SERIAL_TIMEOUT_MS", "2000"),
+        "boot_wait_ms": os.environ.get("RELAY_SERIAL_BOOT_WAIT_MS", "2500"),
     }
 
     relay = relay_driver_factory(relay_driver_name, relay_config)
@@ -41,6 +42,10 @@ def main() -> int:
             time.sleep(1)
     except KeyboardInterrupt:
         log.info("dihentikan oleh operator")
+    finally:
+        close_fn = getattr(relay, "close", None)
+        if callable(close_fn):
+            close_fn()
 
     log.info("lane-r700 selesai")
     return 0

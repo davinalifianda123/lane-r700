@@ -1,6 +1,6 @@
 import pytest
 
-from lane_r700.infrastructure.relay import RelayError, relay_driver_factory
+from lane_r700.infrastructure.relay import BarrierOpenError, RelayError, relay_driver_factory
 from lane_r700.infrastructure.relay.arduino_serial import ArduinoSerialRelay
 
 
@@ -100,6 +100,21 @@ def test_arduino_error_reply_raises_relay_error():
 
     with pytest.raises(RelayError, match="ERR:INVALID_DURATION"):
         relay.open_barrier(500)
+
+
+def test_barrier_open_reply_raises_barrier_open_error_and_keeps_connection():
+    conn = FakeSerialConnection([b"PONG\n", b"ERR:BARRIER_OPEN\n", b"OK\n"])
+    relay = ArduinoSerialRelay(
+        port="/dev/ttyUSB0",
+        serial_factory=lambda **_: conn,
+    )
+
+    with pytest.raises(BarrierOpenError):
+        relay.open_barrier(500)
+
+    assert conn.closed is False
+    relay.open_barrier(500)
+    assert conn.writes == ["PING", "OPEN:500", "OPEN:500"]
 
 
 def test_timeout_waiting_for_ok_resets_connection():

@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from lane_r700.infrastructure.event_api import RelayEventApi
-from lane_r700.infrastructure.relay import RelayError
+from lane_r700.infrastructure.relay import BarrierOpenError, RelayError
 
 
 class FakeRelay:
@@ -28,7 +28,7 @@ def test_post_event_opens_relay_and_returns_ok():
 def test_relay_failure_returns_error_response():
     class FailedRelay:
         def open_barrier(self, duration_ms: int) -> None:
-            from lane_r700.infrastructure.relay import RelayError
+            from lane_r700.infrastructure.relay import BarrierOpenError, RelayError
 
             raise RelayError("device unavailable")
 
@@ -98,5 +98,27 @@ def test_lock_released_after_relay_error():
     second = client.post("/events")
 
     assert first.status_code == 500
+    assert second.status_code == 200
+    assert second.get_json() == {"status": "OK"}
+
+
+def test_barrier_already_open_returns_409_not_ok_and_releases_lock():
+    class OpenBarrierRelay:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def open_barrier(self, duration_ms: int) -> None:
+            self.calls += 1
+            if self.calls == 1:
+                raise BarrierOpenError("barrier masih terbuka")
+
+    api = RelayEventApi("127.0.0.1", 5000, "/events", OpenBarrierRelay(), 500)
+    client = api.app.test_client()
+
+    first = client.post("/events")
+    second = client.post("/events")
+
+    assert first.status_code == 409
+    assert first.get_json() == {"status": "NOT OK", "reason": "BARRIER_OPEN"}
     assert second.status_code == 200
     assert second.get_json() == {"status": "OK"}

@@ -1,13 +1,10 @@
-// Firmware bridge Serial-to-GPIO untuk lane-r700 (Arduino Nano).
-// Protokol text line (115200 baud, diakhiri '\n'):
-//   PING         -> PONG
-//   OPEN:<ms>    -> aktifkan relay selama <ms> (1..10000), matikan, lalu balas OK
-//   (error)      -> ERR:<kode>
-
 #include <Arduino.h>
 
-constexpr uint8_t RELAY_PIN = 2;  // D2 (hindari D13 karena kedip saat bootloader)
+constexpr uint8_t RELAY_PIN = 2;
 constexpr bool RELAY_ACTIVE_LOW = true;
+
+constexpr uint8_t BARRIER_SENSOR_PIN = 3;
+constexpr bool BARRIER_OPEN_WHEN_LOW = true;
 
 constexpr uint8_t RELAY_ON = RELAY_ACTIVE_LOW ? LOW : HIGH;
 constexpr uint8_t RELAY_OFF = RELAY_ACTIVE_LOW ? HIGH : LOW;
@@ -19,6 +16,20 @@ constexpr size_t CMD_BUFFER_SIZE = 64;
 char cmdBuffer[CMD_BUFFER_SIZE];
 size_t cmdLength = 0;
 bool lineOverflow = false;
+
+bool isBarrierOpen() {
+  uint8_t lowCount = 0;
+  for (uint8_t i = 0; i < 3; ++i) {
+    if (digitalRead(BARRIER_SENSOR_PIN) == LOW) {
+      ++lowCount;
+    }
+    if (i < 2) {
+      delay(2);
+    }
+  }
+  const bool pinIsLow = lowCount >= 2;
+  return BARRIER_OPEN_WHEN_LOW ? pinIsLow : !pinIsLow;
+}
 
 bool parsePositiveDuration(const char* text, unsigned long& outMs) {
   if (text == nullptr || *text == '\0') {
@@ -46,7 +57,6 @@ bool parsePositiveDuration(const char* text, unsigned long& outMs) {
 }
 
 void handleCommand(char* line) {
-  // Trim trailing/leading spaces
   while (*line == ' ' || *line == '\t') {
     ++line;
   }
@@ -63,10 +73,20 @@ void handleCommand(char* line) {
     return;
   }
 
+  if (strcmp(line, "STATUS") == 0) {
+    Serial.println(isBarrierOpen() ? F("STATE:OPEN") : F("STATE:CLOSED"));
+    return;
+  }
+
   if (strncmp(line, "OPEN:", 5) == 0) {
     unsigned long durationMs = 0;
     if (!parsePositiveDuration(line + 5, durationMs)) {
       Serial.println(F("ERR:INVALID_DURATION"));
+      return;
+    }
+
+    if (isBarrierOpen()) {
+      Serial.println(F("ERR:BARRIER_OPEN"));
       return;
     }
 
@@ -81,10 +101,11 @@ void handleCommand(char* line) {
 }
 
 void setup() {
-  // Set state non-aktif SEBELUM pinMode OUTPUT agar relay tidak glitch saat boot.
   digitalWrite(RELAY_PIN, RELAY_OFF);
   pinMode(RELAY_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, RELAY_OFF);
+
+  pinMode(BARRIER_SENSOR_PIN, INPUT_PULLUP);
 
   Serial.begin(BAUD_RATE);
   Serial.println(F("READY"));

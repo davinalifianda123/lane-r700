@@ -14,6 +14,10 @@ class RelayError(Exception):
     """Gagal menggerakkan relay."""
 
 
+class BarrierOpenError(RelayError):
+    pass
+
+
 def relay_driver_factory(driver_name: str, config: dict) -> RelayDriver:
     if driver_name == "dummy":
         from lane_r700.infrastructure.relay.dummy import DummyRelay

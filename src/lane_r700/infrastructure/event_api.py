@@ -9,7 +9,7 @@ from flask import Flask, Response, jsonify
 from werkzeug.serving import BaseWSGIServer, make_server
 
 from lane_r700.application.ports import RelayDriver
-from lane_r700.infrastructure.relay import RelayError
+from lane_r700.infrastructure.relay import BarrierOpenError, RelayError
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,9 @@ class RelayEventApi:
                 return jsonify({"status": "BUSY"}), 409
             try:
                 self._relay.open_barrier(self._duration_ms)
+            except BarrierOpenError:
+                log.info("event API: palang masih terbuka, request ditolak (409 NOT OK)")
+                return jsonify({"status": "NOT OK", "reason": "BARRIER_OPEN"}), 409
             except RelayError:
                 log.exception("event API: gagal mengaktifkan relay")
                 return jsonify({"status": "ERROR"}), 500

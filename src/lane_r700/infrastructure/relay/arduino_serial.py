@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any
 
-from lane_r700.infrastructure.relay import RelayError
+from lane_r700.infrastructure.relay import BarrierOpenError, RelayError
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +196,8 @@ class ArduinoSerialRelay:
             raise RelayError(
                 f"Timeout menunggu konfirmasi OK dari Arduino ({self._port})"
             )
+        if reply == "ERR:BARRIER_OPEN":
+            raise BarrierOpenError("Barrier ALB masih dalam keadaan terbuka")
         if reply.startswith("ERR:"):
             raise RelayError(f"Arduino menolak perintah relay: {reply}")
         self._reset_connection()

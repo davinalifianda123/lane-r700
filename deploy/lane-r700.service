@@ -1,0 +1,18 @@
+[Unit]
+Description=lane-r700 ALB Relay Service
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=__APP_DIR__
+ExecStartPre=/bin/bash __APP_DIR__/deploy/wait-for-serial.sh __APP_DIR__/.env 30
+ExecStart=__DOCKER_BIN__ compose up -d --force-recreate
+ExecStop=__DOCKER_BIN__ compose down
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target

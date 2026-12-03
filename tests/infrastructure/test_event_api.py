@@ -122,3 +122,25 @@ def test_barrier_already_open_returns_409_not_ok_and_releases_lock():
     assert first.get_json() == {"status": "NOT OK", "reason": "BARRIER_OPEN"}
     assert second.status_code == 200
     assert second.get_json() == {"status": "OK"}
+
+
+def test_health_endpoint_returns_ok_even_while_relay_is_busy():
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingRelay:
+        def open_barrier(self, duration_ms: int) -> None:
+            started.set()
+            assert release.wait(timeout=2)
+
+    api = RelayEventApi("127.0.0.1", 5000, "/events", BlockingRelay(), 500)
+    thread = threading.Thread(target=lambda: api.app.test_client().post("/events"))
+    thread.start()
+    assert started.wait(timeout=2)
+
+    health_resp = api.app.test_client().get("/health")
+    assert health_resp.status_code == 200
+    assert health_resp.get_json() == {"status": "OK"}
+
+    release.set()
+    thread.join(timeout=2)

@@ -56,15 +56,36 @@ sesuaikan `RELAY_SERIAL_PORT`.
    ```bash
    ls -l /dev/serial/by-id/
    ```
-3. Aktifkan bagian `devices:` pada `docker-compose.yml` dan arahkan `RELAY_SERIAL_DEVICE` di `.env` ke device host (mis. `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`), lalu jalankan:
+3. Aktifkan `devices:` pada `docker-compose.yml` dan arahkan `RELAY_SERIAL_DEVICE` di `.env` ke device host (mis. `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`), lalu jalankan:
    ```bash
    docker compose up -d --build
    ```
 
+### Auto-Start Saat Mini PC Nyala (24/7 Headless)
+
+Agar `lane-r700` otomatis berjalan saat Beelink dinyalakan tanpa perlu login desktop atau membuka VS Code:
+
+1. Pastikan `.env` sudah diset (`RELAY_DRIVER=arduino_serial` dan `RELAY_SERIAL_DEVICE`).
+2. Jalankan installer `systemd` + `udev` satu kali di Beelink:
+   ```bash
+   sudo bash deploy/install-autostart.sh
+   ```
+   Installer ini akan:
+   - Mengaktifkan `docker.service` dan `lane-r700.service` saat boot.
+   - Menunggu device USB serial siap sebelum `docker compose up -d --force-recreate`.
+   - Memasang aturan `udev` ([99-lane-r700-arduino.rules](deploy/99-lane-r700-arduino.rules)) untuk menonaktifkan *USB autosuspend* pada Arduino Nano dan me-restart service otomatis jika kabel USB tercabut-colok.
+3. Aktifkan **Restore on AC Power Loss → Power On** di BIOS Beelink agar Mini PC otomatis menyala sendiri setelah listrik padam.
+4. Cek status kapan saja dengan:
+   ```bash
+   sudo systemctl status lane-r700
+   docker compose ps
+   ```
+
 ## API Event
 
-- Method: `POST`
-- URL default: `http://<host>:5000/events`
+- Method & URL:
+  - `POST http://<host>:5000/events` — memicu buka barrier
+  - `GET http://<host>:5000/health` — liveness check (`HTTP 200`, `{"status":"OK"}`)
 - Request body: tidak diperlukan; body event backend jika ada akan diabaikan.
 - Sukses setelah relay selesai: HTTP 200, `{"status":"OK"}`
 - Palang masih terbuka (sensor `D3` aktif): HTTP 409, `{"status":"NOT OK","reason":"BARRIER_OPEN"}`

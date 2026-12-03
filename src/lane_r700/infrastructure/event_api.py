@@ -43,6 +43,10 @@ class RelayEventApi:
         app = Flask(__name__)
         logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
+        @app.get("/health")
+        def health() -> Response:
+            return jsonify({"status": "OK"})
+
         @app.post(self._path)
         def receive_event() -> Response | tuple[Response, int]:
             if not self._busy_lock.acquire(blocking=False):
